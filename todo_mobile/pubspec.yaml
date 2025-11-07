@@ -32,11 +32,16 @@ dependencies:
     sdk: flutter
   flutter_highlight: ^0.7.0
   highlight: ^0.7.0
+  code_text_field: 1.1.0
+  flutter_secure_storage: ^9.0.0
+  percent_indicator: ^4.2.3
+  shimmer: ^3.0.0
+
   # The following adds the Cupertino Icons font to your application.
   # Use with the CupertinoIcons class for iOS style icons.
   cupertino_icons: ^1.0.8
   http: ^1.1.0
-
+  provider: ^6.0.0
 dev_dependencies:
   flutter_test:
     sdk: flutter
@@ -48,6 +53,7 @@ dev_dependencies:
   # rules and activating additional ones.
   flutter_lints: ^5.0.0
 
+  flutter_native_splash: ^2.4.0
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec
 
@@ -89,3 +95,24 @@ flutter:
   #
   # For details regarding fonts from package dependencies,
   # see https://flutter.dev/to/font-from-package
+# 5. (关键新增) Flutter 图标配置
+flutter_launcher_icons:
+  android: true
+  ios: true
+  image_path: "assets/icon/icon.png"  # 与实际文件路径一致
+  min_sdk_android: 21
+  web: false
+  windows: false
+  macos: false
+# 6. (关键新增) Flutter 原生启动屏配置
+flutter_native_splash:
+  # (我们让启动屏的背景色和我们的 App 主题匹配)
+  color: "#FFFFFF"       # (亮色模式下的背景色 - 白色)
+  color_dark: "#121212"  # (暗色模式下的背景色 - 深黑)
+
+  # (我们可以把 App 图标放在启动屏中央)
+  image: "assets/icon/icon.png"
+  image_dark: "assets/icon/icon.png" # (暗色模式也可以用同一个图标)
+
+  android: true
+  ios: true

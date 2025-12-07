@@ -1,21 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-
-import '../providers/auth_service.dart';
-import '../services/api_service.dart';
-
-// (消息模型不变)
-class _ChatMessage {
-  final String text;
-  final bool isUser;
-  _ChatMessage({required this.text, required this.isUser});
-}
+import 'package:flutter_markdown/flutter_markdown.dart';
+import '../providers/chat_provider.dart';
+import '../providers/settings_provider.dart';
 
 class AiChatPage extends StatefulWidget {
-  // 1. (新增) 构造函数，用于接收上下文
-  final String? context;
-
-  const AiChatPage({Key? key, this.context}) : super(key: key);
+  const AiChatPage({Key? key}) : super(key: key);
 
   @override
   State<AiChatPage> createState() => _AiChatPageState();
@@ -24,72 +14,44 @@ class AiChatPage extends StatefulWidget {
 class _AiChatPageState extends State<AiChatPage> {
   final TextEditingController _textController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
-  final ApiService _apiService = ApiService();
-
-  late final String? _context; // 2. (新增) 用于保存上下文
-  List<_ChatMessage> _messages = []; // 3. (修改) 初始化为空
-
-  bool _isLoading = false;
+  final FocusNode _focusNode = FocusNode(); // 管理焦点
 
   @override
   void initState() {
     super.initState();
-    // 4. (修改) 初始化上下文和欢迎消息
-    _context = widget.context;
-
-    String welcomeMessage = "你好！我是你的 AI 助教。有什么 Java 问题吗？";
-    if (_context != null) {
-      welcomeMessage += "\n(我看到你正在查看: ${_context!})";
-    }
-    _messages = [_ChatMessage(text: welcomeMessage, isUser: false)];
-  }
-
-  // 5. (修改) 升级 _sendMessage 以发送 context
-  Future<void> _sendMessage() async {
-    if (_textController.text.isEmpty || _isLoading) return;
-
-    final userMessageText = _textController.text;
-    final userMessage = _ChatMessage(text: userMessageText, isUser: true);
-
-    setState(() {
-      _messages.add(userMessage);
-      _isLoading = true;
-      _textController.clear();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _scrollDown(jump: true);
     });
-
-    _scrollDown();
-
-    try {
-      final String? token = Provider.of<AuthService>(context, listen: false).token;
-
-      // 6. (关键修改) 将 _context 传递给 API
-      final response = await _apiService.chatWithAi(token, userMessageText, _context);
-      final aiReply = response['reply'] ?? "抱歉，我暂时无法回答。";
-
-      setState(() {
-        _messages.add(_ChatMessage(text: aiReply, isUser: false));
-      });
-
-    } catch (e) {
-      setState(() {
-        _messages.add(_ChatMessage(text: "连接 AI 失败: $e", isUser: false));
-      });
-    } finally {
-      setState(() {
-        _isLoading = false;
-      });
-      _scrollDown();
-    }
   }
 
-  void _scrollDown() {
+  void _sendMessage() {
+    if (_textController.text.trim().isEmpty) return;
+
+    // 1. 获取当前的 AI 人设配置
+    final settings = Provider.of<SettingsProvider>(context, listen: false);
+    final String currentPersona = settings.aiPersona;
+
+    // 2. 将消息和人设一起传递给 ChatProvider
+    // (注意：你需要确保 ChatProvider.sendMessage 方法签名已经更新为接收两个参数)
+    Provider.of<ChatProvider>(context, listen: false)
+        .sendMessage(_textController.text, currentPersona);
+
+    _textController.clear();
+    _scrollDown();
+  }
+
+  void _scrollDown({bool jump = false}) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_scrollController.hasClients) {
-        _scrollController.animateTo(
-          _scrollController.position.maxScrollExtent,
-          duration: const Duration(milliseconds: 300),
-          curve: Curves.easeOut,
-        );
+        if (jump) {
+          _scrollController.jumpTo(_scrollController.position.maxScrollExtent);
+        } else {
+          _scrollController.animateTo(
+            _scrollController.position.maxScrollExtent,
+            duration: const Duration(milliseconds: 300),
+            curve: Curves.easeOutQuad,
+          );
+        }
       }
     });
   }
@@ -98,115 +60,327 @@ class _AiChatPageState extends State<AiChatPage> {
   void dispose() {
     _textController.dispose();
     _scrollController.dispose();
+    _focusNode.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    return ClipRRect(
-      borderRadius: const BorderRadius.only(
-        topLeft: Radius.circular(20.0),
-        topRight: Radius.circular(20.0),
-      ),
-      child: Scaffold(
-        appBar: AppBar(
-          title: const Text('AI 助教'),
-          leading: IconButton(
-            icon: const Icon(Icons.close),
-            onPressed: () => Navigator.of(context).pop(),
-          ),
-          automaticallyImplyLeading: false,
-        ),
-        body: Column(
-          children: [
-            // 1. 聊天记录
-            Expanded(
-              child: ListView.builder(
-                controller: _scrollController,
-                padding: const EdgeInsets.all(16.0),
-                itemCount: _messages.length,
-                itemBuilder: (context, index) {
-                  final message = _messages[index];
-                  return _buildChatBubble(message);
-                },
-              ),
-            ),
+    final colorScheme = Theme.of(context).colorScheme;
 
-            // (AI 正在输入...)
-            if (_isLoading)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 8.0, horizontal: 16.0),
-                child: Row(
-                  children: [
-                    CircularProgressIndicator(strokeWidth: 2),
-                    SizedBox(width: 12),
-                    Text("AI 正在思考..."),
-                  ],
+    return Consumer<ChatProvider>(
+      builder: (context, chatProvider, child) {
+        // 如果有新消息，尝试滚动
+        if (chatProvider.isLoading) {
+          _scrollDown();
+        }
+
+        return Container(
+          decoration: BoxDecoration(
+            color: colorScheme.surface,
+            // 顶部的圆角，让它看起来像个卡片
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+          ),
+          child: Column(
+            children: [
+              // --- 1. 顶部标题栏 (更现代的设计) ---
+              _buildHeader(context, chatProvider, colorScheme),
+
+              // --- 2. 消息列表 ---
+              Expanded(
+                child: GestureDetector(
+                  onTap: () => FocusScope.of(context).unfocus(), // 点击空白处收起键盘
+                  child: ListView.builder(
+                    controller: _scrollController,
+                    padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 20.0),
+                    itemCount: chatProvider.messages.length + (chatProvider.isLoading ? 1 : 0),
+                    itemBuilder: (context, index) {
+                      // 如果正在加载，且是最后一个 item，显示 "AI 正在思考" 的气泡
+                      if (chatProvider.isLoading && index == chatProvider.messages.length) {
+                        return _buildLoadingBubble(colorScheme);
+                      }
+
+                      final message = chatProvider.messages[index];
+                      if (message.type == "CONTEXT_SEPARATOR") {
+                        return _buildContextSeparator(message, colorScheme);
+                      } else {
+                        return _buildChatBubble(message, colorScheme);
+                      }
+                    },
+                  ),
                 ),
               ),
 
-            // 2. 输入框
-            const Divider(height: 1),
-            Padding(
-              padding: const EdgeInsets.all(8.0),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _textController,
-                      decoration: const InputDecoration(
-                        hintText: '输入你的问题...',
-                        border: OutlineInputBorder(),
-                      ),
-                      // (在加载时禁用输入框)
-                      enabled: !_isLoading,
-                      onSubmitted: (value) => _sendMessage(),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  IconButton(
-                    icon: const Icon(Icons.send),
-                    // (在加载时禁用按钮)
-                    onPressed: _isLoading ? null : _sendMessage,
-                    style: IconButton.styleFrom(
-                      backgroundColor: Theme.of(context).primaryColor,
-                      foregroundColor: Colors.white,
-                    ),
-                  ),
-                ],
+              // --- 3. 底部输入栏 (胶囊风格) ---
+              _buildInputArea(context, chatProvider, colorScheme),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  // 构建顶部栏
+  Widget _buildHeader(BuildContext context, ChatProvider provider, ColorScheme colorScheme) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      decoration: BoxDecoration(
+          color: colorScheme.surface,
+          border: Border(bottom: BorderSide(color: colorScheme.outlineVariant.withOpacity(0.3))),
+          boxShadow: [
+            BoxShadow(color: Colors.black.withOpacity(0.02), offset: const Offset(0, 2), blurRadius: 4)
+          ]
+      ),
+      child: Column(
+        children: [
+          // 拖拽条小把手
+          Container(
+            width: 36, height: 4,
+            margin: const EdgeInsets.only(bottom: 12),
+            decoration: BoxDecoration(color: colorScheme.outlineVariant, borderRadius: BorderRadius.circular(2)),
+          ),
+          Row(
+            children: [
+              // AI 头像容器
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: colorScheme.primaryContainer,
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(Icons.auto_awesome, color: colorScheme.primary, size: 20),
               ),
-            ),
-          ],
-        ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'AI 助教',
+                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: colorScheme.onSurface),
+                    ),
+                    if (provider.contextTitle != null)
+                      Text(
+                        '正在讨论: ${provider.contextTitle}',
+                        style: TextStyle(fontSize: 12, color: colorScheme.onSurfaceVariant, overflow: TextOverflow.ellipsis),
+                        maxLines: 1,
+                      ),
+                  ],
+                ),
+              ),
+              IconButton(
+                icon: Icon(Icons.close_rounded, color: colorScheme.onSurfaceVariant),
+                onPressed: () => Navigator.of(context).pop(),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }
 
-  // (辅助) 构建聊天气泡 (不变)
-  Widget _buildChatBubble(_ChatMessage message) {
-    final align = message.isUser ? CrossAxisAlignment.end : CrossAxisAlignment.start;
-    final color = message.isUser
-        ? Theme.of(context).primaryColor
-        : Theme.of(context).colorScheme.secondaryContainer;
-    final textColor = message.isUser
-        ? Colors.white
-        : Theme.of(context).colorScheme.onSecondaryContainer;
+  // 构建上下文分割线
+  Widget _buildContextSeparator(ChatMessage message, ColorScheme colorScheme) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 24.0),
+      child: Row(
+        children: [
+          Expanded(child: Divider(color: colorScheme.outlineVariant)),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Text(
+              "新的上下文",
+              style: TextStyle(color: colorScheme.outline, fontSize: 12, fontWeight: FontWeight.bold),
+            ),
+          ),
+          Expanded(child: Divider(color: colorScheme.outlineVariant)),
+        ],
+      ),
+    );
+  }
+
+  // 构建加载气泡 (模拟打字机)
+  Widget _buildLoadingBubble(ColorScheme colorScheme) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16.0),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          CircleAvatar(
+            radius: 14,
+            backgroundColor: colorScheme.primaryContainer,
+            child: Icon(Icons.auto_awesome, size: 14, color: colorScheme.primary),
+          ),
+          const SizedBox(width: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            decoration: BoxDecoration(
+              color: colorScheme.surfaceContainerHighest,
+              borderRadius: const BorderRadius.only(
+                topLeft: Radius.circular(16),
+                topRight: Radius.circular(16),
+                bottomRight: Radius.circular(16),
+                bottomLeft: Radius.circular(4),
+              ),
+            ),
+            child: SizedBox(
+              width: 40,
+              height: 20,
+              child: Center(
+                // 一个小的呼吸进度条
+                child: LinearProgressIndicator(
+                  backgroundColor: Colors.transparent,
+                  color: colorScheme.primary.withOpacity(0.5),
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // 构建消息气泡
+  Widget _buildChatBubble(ChatMessage message, ColorScheme colorScheme) {
+    final isUser = message.isUser;
+    final align = isUser ? MainAxisAlignment.end : MainAxisAlignment.start;
+
+    // 用户气泡：使用 Primary 色
+    // AI 气泡：使用 Surface Container (灰底)
+    final bgColor = isUser ? colorScheme.primary : colorScheme.surfaceContainerHighest;
+    final textColor = isUser ? colorScheme.onPrimary : colorScheme.onSurface;
+
+    // Markdown 样式定制
+    final mdStyle = MarkdownStyleSheet.fromTheme(Theme.of(context)).copyWith(
+      p: TextStyle(color: textColor, fontSize: 15, height: 1.4),
+      code: TextStyle(
+        backgroundColor: isUser ? Colors.black12 : colorScheme.surface, // 代码块背景微调
+        color: textColor,
+        fontFamily: 'monospace',
+      ),
+      codeblockDecoration: BoxDecoration(
+        color: isUser ? Colors.black12 : colorScheme.surface,
+        borderRadius: BorderRadius.circular(8),
+      ),
+    );
 
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4.0),
-      child: Column(
-        crossAxisAlignment: align,
+      padding: const EdgeInsets.only(bottom: 16.0),
+      child: Row(
+        mainAxisAlignment: align,
+        crossAxisAlignment: CrossAxisAlignment.end,
         children: [
-          Container(
-            padding: const EdgeInsets.all(12.0),
-            decoration: BoxDecoration(
-              color: color,
-              borderRadius: BorderRadius.circular(12.0),
+          // 如果是 AI，显示小头像
+          if (!isUser) ...[
+            CircleAvatar(
+              radius: 14,
+              backgroundColor: colorScheme.primaryContainer,
+              child: Icon(Icons.auto_awesome, size: 14, color: colorScheme.primary),
             ),
-            child: Text(
-                message.text,
-                style: TextStyle(color: textColor, fontSize: 16)
+            const SizedBox(width: 8),
+          ],
+
+          Flexible(
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              decoration: BoxDecoration(
+                color: bgColor,
+                // 气泡圆角处理：说话人的那个角变尖，模仿气泡尾巴
+                borderRadius: BorderRadius.only(
+                  topLeft: const Radius.circular(16),
+                  topRight: const Radius.circular(16),
+                  bottomLeft: isUser ? const Radius.circular(16) : const Radius.circular(4),
+                  bottomRight: isUser ? const Radius.circular(4) : const Radius.circular(16),
+                ),
+                // 给 AI 气泡加一点微弱阴影，增加层次感
+                boxShadow: !isUser ? [
+                  BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 4, offset: const Offset(0, 2))
+                ] : null,
+              ),
+              child: MarkdownBody(
+                data: message.text,
+                selectable: true,
+                styleSheet: mdStyle,
+              ),
             ),
+          ),
+
+          // 如果是用户，显示小人头
+          if (isUser) ...[
+            const SizedBox(width: 8),
+            CircleAvatar(
+              radius: 14,
+              backgroundColor: colorScheme.tertiaryContainer,
+              child: Icon(Icons.person, size: 14, color: colorScheme.onTertiaryContainer),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  // 构建输入框区域
+  Widget _buildInputArea(BuildContext context, ChatProvider provider, ColorScheme colorScheme) {
+    return Container(
+      // 考虑键盘高度 (viewInsets)
+      padding: EdgeInsets.fromLTRB(16, 12, 16, MediaQuery.of(context).viewInsets.bottom + 16),
+      decoration: BoxDecoration(
+        color: colorScheme.surface,
+        border: Border(top: BorderSide(color: colorScheme.outlineVariant.withOpacity(0.3))),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Container(
+              decoration: BoxDecoration(
+                color: colorScheme.surfaceContainerHighest.withOpacity(0.5),
+                borderRadius: BorderRadius.circular(24), // 胶囊圆角
+              ),
+              child: TextField(
+                controller: _textController,
+                focusNode: _focusNode,
+                maxLines: 3,
+                minLines: 1,
+                textInputAction: TextInputAction.send,
+                onSubmitted: (_) => _sendMessage(),
+                style: TextStyle(fontSize: 15, color: colorScheme.onSurface),
+                decoration: InputDecoration(
+                  hintText: '询问 AI 助教...',
+                  hintStyle: TextStyle(color: colorScheme.onSurfaceVariant),
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                  border: InputBorder.none,
+                  isDense: true,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
+
+          // 发送按钮 (动态变化颜色)
+          ListenableBuilder(
+              listenable: _textController,
+              builder: (context, _) {
+                final hasText = _textController.text.trim().isNotEmpty;
+                return AnimatedContainer(
+                  duration: const Duration(milliseconds: 200),
+                  decoration: BoxDecoration(
+                    color: hasText && !provider.isLoading
+                        ? colorScheme.primary
+                        : colorScheme.surfaceContainerHighest,
+                    shape: BoxShape.circle,
+                  ),
+                  child: IconButton(
+                    icon: Icon(
+                        Icons.arrow_upward_rounded,
+                        color: hasText && !provider.isLoading
+                            ? colorScheme.onPrimary
+                            : colorScheme.onSurfaceVariant
+                    ),
+                    onPressed: (hasText && !provider.isLoading) ? _sendMessage : null,
+                  ),
+                );
+              }
           ),
         ],
       ),

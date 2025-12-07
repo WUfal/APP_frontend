@@ -82,3 +82,30 @@ class QuizResultResponse {
     );
   }
 }
+// --- ⬇️ (关键新增) ⬇️ ---
+// 对应 DTO: QuizMistakeChapterDto
+class QuizMistakeChapter {
+  final int chapterId;
+  final String chapterTitle;
+  final List<QuizQuestionDto> mistakes; // (复用 QuizQuestionDto)
+
+  QuizMistakeChapter({
+    required this.chapterId,
+    required this.chapterTitle,
+    required this.mistakes,
+  });
+
+  factory QuizMistakeChapter.fromJson(Map<String, dynamic> json) {
+    var mistakesList = json['mistakes'] as List;
+    List<QuizQuestionDto> mistakes = mistakesList
+        .map((itemJson) => QuizQuestionDto.fromJson(itemJson))
+        .toList();
+
+    return QuizMistakeChapter(
+      chapterId: json['chapterId'],
+      chapterTitle: json['chapterTitle'],
+      mistakes: mistakes,
+    );
+  }
+}
+// --- ⬆️ (新增结束) ⬆️ --

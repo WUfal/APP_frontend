@@ -1,21 +1,18 @@
 import 'package:flutter/material.dart';
-
 import 'package:provider/provider.dart';
+import 'package:google_nav_bar/google_nav_bar.dart'; // <--- (你提到的 import)
 
-// 1. 导入 AuthService
+// (导入所有 Providers 和 Pages - 不变)
 import '../providers/auth_service.dart';
-
-// 2. 导入 B 路径 (进阶) 的所有页面
+import '../providers/settings_provider.dart';
 import 'advanced_learn_page.dart';
 import 'project_page.dart';
 import 'algorithm_page.dart';
 import 'profile_page.dart';
-
-// 3. 导入 A 路径 (小白) 的所有页面
 import 'beginner_learn_page.dart';
 import 'exercise_page.dart';
-// (A 路径的 Profile 我们复用 B 路径的，所以不需要 BeginnerProfilePage)
-import 'ai_chat_page.dart';
+// (我们不再需要 'ai_chat_page.dart' 的导入，因为它在详情页)
+import '../widgets/app_drawer.dart';
 class MainPage extends StatefulWidget {
   const MainPage({Key? key}) : super(key: key);
 
@@ -25,83 +22,138 @@ class MainPage extends StatefulWidget {
 
 class _MainPageState extends State<MainPage> {
   int _currentIndex = 0;
+  late PageController _pageController;
 
-  // --- A 路径 (小白) 的页面和 Tab ---
+  // (用于“记住”上一个路径)
+  String? _previousPath;
+
+  // (A 路径的页面和 GNav 按钮 - 不变)
   final List<Widget> _beginnerPages = [
     const BeginnerLearnPage(),
     const ExercisePage(),
-    const ProfilePage(isBeginner: true), // <--- A 路径的 Profile
+    const ProfilePage(isBeginner: true),
   ];
-  final List<BottomNavigationBarItem> _beginnerTabs = const [
-    BottomNavigationBarItem(icon: Icon(Icons.play_circle_fill), label: '学习'),
-    BottomNavigationBarItem(icon: Icon(Icons.fitness_center), label: '练习'),
-    BottomNavigationBarItem(icon: Icon(Icons.person), label: '我的'),
+  final List<GButton> _beginnerTabs = const [
+    GButton(icon: Icons.play_circle_fill, text: '学习'),
+    GButton(icon: Icons.fitness_center, text: '练习'),
+    GButton(icon: Icons.person, text: '我的'),
   ];
 
-  // --- B 路径 (进阶) 的页面和 Tab ---
+  // (B 路径的页面和 GNav 按钮 - 不变)
   final List<Widget> _advancedPages = [
     const AdvancedLearnPage(),
     const ProjectPage(),
     const AlgorithmPage(),
-    const ProfilePage(isBeginner: false), // <--- B 路径的 Profile
+    const ProfilePage(isBeginner: false),
   ];
-  final List<BottomNavigationBarItem> _advancedTabs = const [
-    BottomNavigationBarItem(icon: Icon(Icons.school), label: '学习'),
-    BottomNavigationBarItem(icon: Icon(Icons.code), label: '项目'),
-    BottomNavigationBarItem(icon: Icon(Icons.computer), label: '算法'),
-    BottomNavigationBarItem(icon: Icon(Icons.person), label: '我的'),
+  final List<GButton> _advancedTabs = const [
+    GButton(icon: Icons.school, text: '学习'),
+    GButton(icon: Icons.code, text: '项目'),
+    GButton(icon: Icons.computer, text: '算法'),
+    GButton(icon: Icons.person, text: '我的'),
   ];
 
-  void _onTabTapped(int index) {
-    setState(() {
-      _currentIndex = index;
-    });
+  @override
+  void initState() {
+    super.initState();
+    _pageController = PageController(initialPage: _currentIndex);
+
+    // (初始化“上一个路径”)
+    _previousPath = Provider.of<AuthService>(context, listen: false).selectedPath;
+  }
+
+  @override
+  void dispose() {
+    _pageController.dispose();
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    // 4. (关键) 监听 AuthService 来决定显示哪个路径
-    final String? path = Provider
-        .of<AuthService>(context)
-        .selectedPath;
-
-    // 5. 根据路径选择对应的 UI 列表
+    final settings = Provider.of<SettingsProvider>(context);
+    // (根据路径选择 UI)
+    final String? currentPath = Provider.of<AuthService>(context).selectedPath;
     List<Widget> pages;
-    List<BottomNavigationBarItem> tabs;
+    List<GButton> tabs;
 
-    if (path == "BEGINNER") {
+    // --- ⬇️ (关键修复) 3. 检查路径是否已切换 ⬇️ ---
+    if (_previousPath != currentPath) {
+      // (路径已改变！)
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        setState(() {
+          _currentIndex = 0; // (重置索引到“学习”页)
+          _pageController.jumpToPage(0); // (强制 PageView 跳转到第 0 页)
+          _previousPath = currentPath; // (更新“上一个路径”的记忆)
+        });
+      });
+    }
+    // --- ⬆️ (修复结束) ⬆️ ---
+
+    if (currentPath == "BEGINNER") {
       pages = _beginnerPages;
       tabs = _beginnerTabs;
     } else {
-      // 默认或 "ADVANCED" 都走 B 路径
       pages = _advancedPages;
       tabs = _advancedTabs;
     }
 
-    // 6. (安全检查) 如果路径切换导致索引越界, 自动重置到 0
     if (_currentIndex >= pages.length) {
       _currentIndex = 0;
     }
 
     return Scaffold(
-      body: IndexedStack(
-        index: _currentIndex, // (当前显示的索引)
-        children: pages, // (所有页面的列表)
-      ), // 7. 显示动态的页面
-      bottomNavigationBar: BottomNavigationBar(
-        currentIndex: _currentIndex,
-        onTap: _onTabTapped,
-        type: BottomNavigationBarType.fixed,
-        // 保证多于3个时样式不变
-        selectedItemColor: Theme
-            .of(context)
-            .primaryColor,
-        unselectedItemColor: Colors.grey,
-        items: tabs, // 8. 显示动态的 Tab
+      drawer: const AppDrawer(),
+      // (PageView - 不变)
+      body: PageView(
+        controller: _pageController,
+        children: pages,
+        onPageChanged: (index) {
+          setState(() {
+            _currentIndex = index;
+          });
+        },
       ),
 
-      // --- ⬆️ (新增结束) ⬆️ ---
+      // (GNav 导航栏 - 不变)
+      bottomNavigationBar: Container(
+        decoration: BoxDecoration(
+          color: Theme.of(context).bottomNavigationBarTheme.backgroundColor,
+          boxShadow: [
+            BoxShadow(
+              blurRadius: 20,
+              color: Colors.black.withOpacity(.1),
+            )
+          ],
+        ),
+        child: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 15.0, vertical: 8),
+            child: GNav(
+              haptic: settings.enableHapticFeedback,
+              tabs: tabs,
+              selectedIndex: _currentIndex,
+              onTabChange: (index) {
+                setState(() {
+                  _currentIndex = index;
+                });
+                _pageController.animateToPage(
+                  index,
+                  duration: const Duration(milliseconds: 300),
+                  curve: Curves.easeOut,
+                );
+              },
+
+              gap: 8,
+              activeColor: Theme.of(context).colorScheme.onPrimary,
+              iconSize: 24,
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+              duration: const Duration(milliseconds: 400),
+              tabBackgroundColor: Theme.of(context).colorScheme.primary,
+              color: Theme.of(context).bottomNavigationBarTheme.unselectedItemColor,
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
-  // 3. (新增) 打开聊天界面的辅助方法

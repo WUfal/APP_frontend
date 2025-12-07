@@ -5,9 +5,11 @@ import 'package:shimmer/shimmer.dart';
 import '../models/course_module.dart';
 import '../providers/auth_service.dart';
 import '../services/api_service.dart';
+import '../utils/haptic_helper.dart';
 import 'content_detail_page.dart';
 import '../widgets/skeleton_loader.dart';
 import '../widgets/placeholder_widget.dart';
+import 'search_page.dart';
 
 class AdvancedLearnPage extends StatefulWidget {
   const AdvancedLearnPage({Key? key}) : super(key: key);
@@ -15,15 +17,13 @@ class AdvancedLearnPage extends StatefulWidget {
   State<AdvancedLearnPage> createState() => _AdvancedLearnPageState();
 }
 
-// 1. (关键新增) 混入 (with) AutomaticKeepAliveClientMixin
 class _AdvancedLearnPageState extends State<AdvancedLearnPage> with AutomaticKeepAliveClientMixin {
   Future<List<ModuleGroup>>? _modulesFuture;
   late ApiService _apiService;
   String? _token;
 
-  // 2. (关键新增) 告诉 mixin 我们要保持存活
   @override
-  bool get wantKeepAlive => true; // <--- (设置为 true)
+  bool get wantKeepAlive => true;
 
   @override
   void didChangeDependencies() {
@@ -43,66 +43,79 @@ class _AdvancedLearnPageState extends State<AdvancedLearnPage> with AutomaticKee
   }
 
   Future<void> _onRefresh() async {
-    _modulesFuture = _apiService.fetchAdvancedModules(_token); // (移除 setState)
+    setState(() {
+      _modulesFuture = _apiService.fetchAdvancedModules(_token);
+    });
     await _modulesFuture;
-    setState(() {}); // (刷新 UI)
   }
 
-  // (修改 _retry)
   void _retry() {
-    _loadData(); // (调用 _loadData，它内部有 setState)
+    _loadData();
   }
 
   Widget _buildLoadingShimmer() {
-    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-
+    final colorScheme = Theme.of(context).colorScheme;
     return Shimmer.fromColors(
-      baseColor: isDarkMode ? Colors.grey[800]! : Colors.grey[300]!,
-      highlightColor: isDarkMode ? Colors.grey[700]! : Colors.grey[100]!,
-      child: ListView(
-        physics: const NeverScrollableScrollPhysics(), // 加载时禁止滚动
-        children: const [
-          // (模仿我们的分组列表 UI)
-          Padding(
-            padding: EdgeInsets.symmetric(horizontal: 16.0, vertical: 12.0),
-            child: SkeletonLoader(height: 24, width: 120), // 组标题
-          ),
-          ListTileSkeleton(), // 第1项
-          ListTileSkeleton(), // 第2项
-          ListTileSkeleton(), // 第3项
-          Divider(height: 1, thickness: 1, indent: 16, endIndent: 16),
-          Padding(
-            padding: EdgeInsets.symmetric(horizontal: 16.0, vertical: 12.0),
-            child: SkeletonLoader(height: 24, width: 120), // 组标题
-          ),
-          ListTileSkeleton(),
-          ListTileSkeleton(),
-        ],
+      baseColor: colorScheme.surfaceContainerHighest,
+      highlightColor: colorScheme.surface,
+      child: ListView.builder(
+        padding: const EdgeInsets.all(16),
+        itemCount: 3,
+        itemBuilder: (_, __) => Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(height: 24, width: 120, color: colorScheme.surface),
+            const SizedBox(height: 16),
+            Container(height: 80, decoration: BoxDecoration(color: colorScheme.surface, borderRadius: BorderRadius.circular(16))),
+            const SizedBox(height: 12),
+            Container(height: 80, decoration: BoxDecoration(color: colorScheme.surface, borderRadius: BorderRadius.circular(16))),
+            const SizedBox(height: 24),
+          ],
+        ),
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    // 3. (关键新增) 必须调用 super.build()
-    super.build(context); // <--- (Mixin 要求)
+    super.build(context);
+    final colorScheme = Theme.of(context).colorScheme;
 
     return Scaffold(
+      backgroundColor: colorScheme.surface,
       appBar: AppBar(
-        title: const Text("进阶学习 (B路径)"),
+        backgroundColor: colorScheme.surface,
+        elevation: 0,
+        centerTitle: false,
+        title: Text(
+          "进阶学习",
+          style: TextStyle(color: colorScheme.onSurface, fontWeight: FontWeight.bold, fontSize: 20),
+        ),
+        actions: [
+          IconButton(
+            icon: Icon(Icons.search, color: colorScheme.onSurfaceVariant),
+            tooltip: '搜索',
+            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (context) => const SearchPage())),
+          )
+        ],
+        leading: IconButton(
+          icon: const Icon(Icons.menu), // 汉堡菜单图标
+          tooltip: '打开侧边栏',
+          onPressed: () {
+            // 打开 MainPage (父级 Scaffold) 的 Drawer
+            Scaffold.of(context).openDrawer();
+          },
+        ),
       ),
       body: FutureBuilder<List<ModuleGroup>>(
         future: _modulesFuture,
         builder: (context, snapshot) {
-
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return _buildLoadingShimmer();
-          }
+          if (snapshot.connectionState == ConnectionState.waiting) return _buildLoadingShimmer();
           if (snapshot.hasError) {
             return PlaceholderWidget(
               icon: Icons.error_outline,
               title: '加载失败',
-              message: '无法连接到服务器。请检查你的网络连接。\n(${snapshot.error})',
+              message: '无法连接到服务器',
               onRetry: _retry,
             );
           }
@@ -110,7 +123,7 @@ class _AdvancedLearnPageState extends State<AdvancedLearnPage> with AutomaticKee
             return const PlaceholderWidget(
               icon: Icons.school_outlined,
               title: '暂无课程',
-              message: '我们正在努力准备课程，请稍后再来查看！',
+              message: '我们正在努力准备课程',
             );
           }
 
@@ -118,53 +131,122 @@ class _AdvancedLearnPageState extends State<AdvancedLearnPage> with AutomaticKee
 
           return RefreshIndicator(
             onRefresh: _onRefresh,
+            color: colorScheme.primary,
             child: ListView.builder(
-              // (Mixin 依赖 PrimaryScrollController，
-              //  我们不需要 AlwaysScrollableScrollPhysics() 了)
-              // physics: const AlwaysScrollableScrollPhysics(), // (可以移除)
+              padding: const EdgeInsets.only(bottom: 24),
               itemCount: moduleGroups.length,
               itemBuilder: (context, groupIndex) {
                 final group = moduleGroups[groupIndex];
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 12.0),
-                      child: Text(
-                        group.groupTitle,
-                        style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ),
-                    Column(
-                      children: group.items.map((item) {
-                        return ListTile(
-                          title: Text(item.title),
-                          subtitle: Text(item.description),
-                          trailing: const Icon(Icons.chevron_right),
-                          onTap: () {
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (context) => ContentDetailPage(
-                                  moduleId: item.id,
-                                  moduleTitle: item.title,
-                                ),
-                              ),
-                            );
-                          },
-                        );
-                      }).toList(),
-                    ),
-                    if (groupIndex < moduleGroups.length - 1)
-                      const Divider(height: 1, thickness: 1, indent: 16, endIndent: 16),
+                    _buildGroupHeader(group.groupTitle, colorScheme),
+                    ...group.items.map((item) {
+                      return ModernModuleCard(
+                        title: item.title,
+                        description: item.description,
+                        onTap: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (context) => ContentDetailPage(moduleId: item.id, moduleTitle: item.title),
+                            ),
+                          );
+                        },
+                      );
+                    }).toList(),
+                    const SizedBox(height: 16),
                   ],
                 );
               },
             ),
           );
         },
+      ),
+    );
+  }
+
+  Widget _buildGroupHeader(String title, ColorScheme colorScheme) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 24, 20, 12),
+      child: Row(
+        children: [
+          Container(
+            width: 4,
+            height: 18,
+            decoration: BoxDecoration(color: colorScheme.primary, borderRadius: BorderRadius.circular(2)),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            title,
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: colorScheme.onSurface),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class ModernModuleCard extends StatelessWidget {
+  final String title;
+  final String description;
+  final VoidCallback onTap;
+
+  const ModernModuleCard({Key? key, required this.title, required this.description, required this.onTap}) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+      decoration: BoxDecoration(
+        color: colorScheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: [
+          BoxShadow(
+            color: colorScheme.shadow.withOpacity(0.05),
+            offset: const Offset(0, 4),
+            blurRadius: 12,
+          ),
+        ],
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(16),
+          child: Padding(
+            padding: const EdgeInsets.all(16.0),
+            child: Row(
+              children: [
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    // 使用 Secondary Container 区别于基础课程
+                    color: colorScheme.secondaryContainer,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Icon(Icons.library_books_rounded, color: colorScheme.onSecondaryContainer, size: 22),
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(title, style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: colorScheme.onSurface), maxLines: 1, overflow: TextOverflow.ellipsis),
+                      const SizedBox(height: 4),
+                      Text(description, style: TextStyle(fontSize: 13, color: colorScheme.onSurfaceVariant, height: 1.4), maxLines: 2, overflow: TextOverflow.ellipsis),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Icon(Icons.chevron_right_rounded, color: colorScheme.onSurfaceVariant.withOpacity(0.5), size: 20),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

@@ -21,7 +21,7 @@ class _LoginPageState extends State<LoginPage> {
 
   // 2. 实例化 API 服务
   final AuthApiService _authApiService = AuthApiService();
-
+  final TextEditingController _confirmPasswordController = TextEditingController();
   // 3. (关键) 真实的提交方法
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) {
@@ -176,6 +176,37 @@ class _LoginPageState extends State<LoginPage> {
                     }
                     return null;
                   },
+                ),
+                AnimatedSize(
+                  duration: const Duration(milliseconds: 300),
+                  curve: Curves.easeInOut,
+                  child: (
+                      // (只在“注册”模式下显示)
+                      !_isLoginMode
+                          ? Padding(
+                        padding: const EdgeInsets.only(top: 16.0),
+                        child: TextFormField(
+                          controller: _confirmPasswordController,
+                          decoration: const InputDecoration(
+                            labelText: '确认密码',
+                            prefixIcon: Icon(Icons.lock_outline),
+                            border: OutlineInputBorder(),
+                          ),
+                          obscureText: true,
+                          validator: (value) {
+                            if (value == null || value.isEmpty) {
+                              return '请再次输入密码';
+                            }
+                            // (关键验证)
+                            if (value != _passwordController.text) {
+                              return '两次输入的密码不一致';
+                            }
+                            return null;
+                          },
+                        ),
+                      )
+                          : const SizedBox.shrink() // (登录模式下，不占空间)
+                  ),
                 ),
                 const SizedBox(height: 24),
                 _isLoading

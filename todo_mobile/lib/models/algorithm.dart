@@ -29,13 +29,14 @@ class AlgorithmDetail {
   final String difficulty;
   final List<ContentBlock> descriptionBlocks;
   final List<ContentBlock> solutionBlocks;
-
+  final String? visualizationUrl;
   AlgorithmDetail({
     required this.id,
     required this.title,
     required this.difficulty,
     required this.descriptionBlocks,
     required this.solutionBlocks,
+    required this.visualizationUrl,
   });
 
   factory AlgorithmDetail.fromJson(Map<String, dynamic> json) {
@@ -55,6 +56,7 @@ class AlgorithmDetail {
       difficulty: json['difficulty'],
       descriptionBlocks: description,
       solutionBlocks: solution,
+      visualizationUrl: json['visualizationUrl'], // 确保映射了后端返回的下划线字段
     );
   }
 }
